@@ -32,34 +32,26 @@ unsigned char CHRData[256*16];
 TNESImage::TNESImage(TForm *frm)
 {
 Form = frm;
+memset(NameTable, 0, sizeof(NameTable));
+memset(AttribTable, 0, sizeof(AttribTable));
+memset(Palette, 0, sizeof(Palette));
+memset(CHRData, 0, sizeof(CHRData));
 
 // Allocate memory for bit patterns
 
 TilePatterns = (unsigned char *)GlobalAlloc(GMEM_FIXED, 65536*8);
 if (TilePatterns == NULL)
     {
-    Application->MessageBox("Fatal error: Unable to allocate memory for bit patterns.", "Error message", MB_OK);
-    Application->Terminate();
+    throw Exception("Unable to allocate memory for bit patterns.");
     }
 
 // Generate all possible bit patterns
 
-char bp1;
-char bp2;
 int index = 0;
-
 for (int a=0; a<65536; a++)
-    {
-    bp1 = (char)(a & 0xFF);
-    bp2 = (char)(a >> 8);
-    bp2 = _rotl(bp2, 1);
-    for (int b=0; b<8; b++)
-        {
-        bp1 = _rotl(bp1, 1);
-        bp2 = _rotl(bp2, 1);
-        ((char *)TilePatterns)[index++] = (char)((bp1 & 1) | (bp2 & 2));
-        }
-    }
+    for (int bit=7; bit>=0; bit--)
+        ((unsigned char *)TilePatterns)[index++] =
+            (unsigned char)(((a >> bit) & 1) | (((a >> (bit + 8)) & 1) << 1));
 
 // Set up bitmap header
 
@@ -75,12 +67,19 @@ Bitmap.bminfo.bmiHeader.biClrImportant = 0;
 
 // Create bitmap
 
-Bitmap.bmhnd = CreateDIBSection(GetDC(Form->Handle),
+HDC dc = GetDC(Form->Handle);
+Bitmap.bmhnd = CreateDIBSection(dc,
                                 (BITMAPINFO *)&Bitmap.bminfo,
                                 DIB_RGB_COLORS,
                                 &Bitmap.bmptr,
                                 NULL,
-                                NULL);
+                                0);
+ReleaseDC(Form->Handle, dc);
+if (!Bitmap.bmhnd)
+    {
+    GlobalFree(TilePatterns);
+    throw Exception("Unable to create bitmap.");
+    }
 };
 
 //----------------------------------------------------------------------------
@@ -88,6 +87,7 @@ Bitmap.bmhnd = CreateDIBSection(GetDC(Form->Handle),
 TNESImage::~TNESImage()
 {
 GlobalFree(TilePatterns);
+DeleteObject(Bitmap.bmhnd);
 };
 
 //----------------------------------------------------------------------------
@@ -217,7 +217,7 @@ unsigned char R,G,B;
 
 for (int i=0; i<16; i++)
     {
-    Color = Palette[i];
+    Color = Palette[i] & 0x3F;
     R = NESColors[(Color << 2) + 0];
     RGBPalette[(i << 2) + 2] = R;
     G = NESColors[(Color << 2) + 1];
